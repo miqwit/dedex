@@ -18,6 +18,8 @@ class SimplifiersTest extends TestCase {
 
     $album = new SimpleAlbum($ern, $parser->getVersion());
 
+    $this->assertSame("Album", $album->getReleaseType());
+
     // Album deal
     $albumDeal = $album->getDeal();
     $this->assertNotNull($albumDeal);

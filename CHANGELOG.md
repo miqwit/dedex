@@ -1,3 +1,9 @@
+## [Unreleased]
+### Fixed
+- `SimpleAlbum` now recognizes EPs and custom main releases in ERN 3.x (#55). Thanks to Luke Marlow (@onelazydev) for proposing track exclusion in #19. The separate `AtLeastOneAlbumRelease` rule still requires an explicit Album.
+### Added
+- `SimpleAlbum::getReleaseType()` returns the first release type or its custom value, and null for purge messages.
+
 ## [2.7.0] - 2026-11-02
 ### Added
 - ERN 3.8.3 support (`Ern383` entities generated with xsd2php, namespace `http://ddex.net/xml/ern/383`), added to `ErnParserController::SUPPORTED_VERSIONS` (#54)
