@@ -654,7 +654,10 @@ class ErnParserController {
    */
   private function callbackCharacterData($parser, string $data) {
     if (trim($data) === "") {
-      // do nothing
+      // Preserve whitespace between callbacks after character data has started.
+      if (!empty($this->lastElement)) {
+        $this->setCurrentElement($data);
+      }
       return;
     }
 
