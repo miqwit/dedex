@@ -110,6 +110,13 @@ class ErnParserController {
   private $pile = array();
 
   /**
+   * Tracks date elements that start with a temporary DateTime value. The bool
+   * records whether non-empty character data replaced that placeholder.
+   * @var array<string, bool>
+   */
+  private array $empty_date_placeholders = [];
+
+  /**
    * Contains a list of ids (spl_object_id) of objects that had a closed
    * element, so they are not reused for data erasement.
    * 
@@ -287,12 +294,21 @@ class ErnParserController {
     $elem = $this->instanciateClass($class_name);
 
     // Tags can have the same names in the hierarchy (like ResourceGroup)
-    if (!array_key_exists($name, $this->pile)) {
-      $this->pile[$name] = $elem;
+    $pile_key = $name;
+    if (!array_key_exists($pile_key, $this->pile)) {
+      $this->pile[$pile_key] = $elem;
     } else {
-      $this->pile[$name . "##" . random_int(2, 99999)] = $elem;
+      $pile_key .= "##" . random_int(2, 99999);
+      $this->pile[$pile_key] = $elem;
     }
-    
+
+    // DateTime and EventDateTimeType require a temporary value at construction
+    // time. If the element has no text, do not attach that value to its parent.
+    if ($class_name === "\DateTime"
+        || substr($class_name, -strlen("\EventDateTimeType")) === "\EventDateTimeType") {
+      $this->empty_date_placeholders[$pile_key] = false;
+    }
+
     // Will process attributes later
     $this->attrs_to_process[count($this->pile)] = $attrs;
   }
@@ -340,7 +356,22 @@ class ErnParserController {
     if (in_array($name, $this->ignore_these_tags_or_attributes)) {
       return;
     }
-    
+
+    $pile_keys = array_keys($this->pile);
+    $current_pile_key = end($pile_keys);
+    if (array_key_exists($current_pile_key, $this->empty_date_placeholders)) {
+      $has_text = $this->empty_date_placeholders[$current_pile_key];
+      unset($this->empty_date_placeholders[$current_pile_key]);
+      if (!$has_text) {
+        unset($this->attrs_to_process[count($this->pile)]);
+        array_pop($this->pile);
+        $this->set_to_parent = false;
+        $this->set_to_parent_tag = "";
+        $this->lastElement = [];
+        return;
+      }
+    }
+
     $properties = array_filter(array_values((array) end($this->pile)));
     if (count($properties) == 0 && !$this->set_to_parent) {
       // If we are leaving an element that is completely empty (the object
@@ -624,12 +655,19 @@ class ErnParserController {
     $type = $matches[1];
     $this->log("create type $type");
     if ($type == "\DateTime") {
-      // Remove milliseconds if any
-      $value_default = $value_default ?? '0000-00-00T00:00:00';
-      $value = preg_replace("/\.\d+\+/", "+", $value_default);
-      // Support both ATOM or regular datetime format
-      $format = (mb_strlen($value) > mb_strlen('0000-00-00T00:00:00')) ? "Y-m-d\TH:i:sP" : "Y-m-d\TH:i:s";
-      $new_elem = DateTime::createFromFormat($format, $value);
+      $value = trim((string) $value_default);
+      if ($value === "") {
+        return null;
+      }
+
+      try {
+        // The constructor accepts date-only values, fractional seconds and
+        // both positive and negative UTC offsets. Year-only resource release
+        // dates use EventDateType and remain strings.
+        $new_elem = new DateTime($value);
+      } catch (\Exception $e) {
+        throw new XmlParseException("Invalid DateTime value: $value", 0, $e);
+      }
     } elseif ($type == "\DateInterval") {
       // Strip fractional seconds (e.g. PT4M23.583S → PT4M23S) that PHP's DateInterval doesn't support
       $value_default = preg_replace('/(\d+)\.\d+S/', '$1S', $value_default ?? 'PT0S');
@@ -656,6 +694,12 @@ class ErnParserController {
     if (trim($data) === "") {
       // do nothing
       return;
+    }
+
+    $pile_keys = array_keys($this->pile);
+    $current_pile_key = end($pile_keys);
+    if (array_key_exists($current_pile_key, $this->empty_date_placeholders)) {
+      $this->empty_date_placeholders[$current_pile_key] = true;
     }
 
     $this->setCurrentElement($data);
