@@ -223,7 +223,13 @@ class SimpleAlbum extends SimpleEntity {
    * (such as R1, R2, etc) and this->dealsByResourceReference (such as A1, A2, ...)
    */
   private function indexDealsByReleaseReference() {
-    foreach ($this->ern->getDealList()->getReleaseDeal() as $releaseDeal) {
+    $dealList = $this->ern->getDealList();
+    if ($dealList === null) {
+      return;
+    }
+
+    $releaseDeals = $dealList->getReleaseDeal() ?? [];
+    foreach ($releaseDeals as $releaseDeal) {
       /* @var $releaseDeal ReleaseDealType */
       $this->dealsByReleaseReference[$releaseDeal->getDealReleaseReference()[0]] = new SimpleDeal($releaseDeal, $this->version);
       
@@ -260,34 +266,27 @@ class SimpleAlbum extends SimpleEntity {
    * releases and TrackRelease has getReleaseResourceReference() directly.
    */
   private function indexDealsByReleaseReference4x() {
-    try {
-      $dealsArray = [];
+    $dealList = $this->ern->getDealList();
+    if ($dealList === null) {
+      return;
+    }
 
-      if (is_array($this->ern->getDealList())) {
-        // 4.1 and 4.1.x fashion. DealList is an actual list
-        $dealsArray = $this->ern->getDealList();
-      } else if (is_array($this->ern->getDealList()->getReleaseDeal())) {
-        // 4.3 fashion.
-        $dealsArray = $this->ern->getDealList()->getReleaseDeal();
-      }
+    // 4.1 and 4.1.1 expose the release deals directly as an array.
+    $dealsArray = is_array($dealList) ? $dealList : ($dealList->getReleaseDeal() ?? []);
+    foreach ($dealsArray as $releaseDeal) {
+      $deal = new SimpleDeal($releaseDeal, $this->version);
+      foreach ($releaseDeal->getDealReleaseReference() as $ref) {
+        $this->dealsByReleaseReference[$ref] = $deal;
 
-      foreach ($dealsArray as $releaseDeal) {
-        $deal = new SimpleDeal($releaseDeal, $this->version);
-        foreach ($releaseDeal->getDealReleaseReference() as $ref) {
-          $this->dealsByReleaseReference[$ref] = $deal;
-
-          // Map resource reference for track releases
-          if (isset($this->trackReleasesByReference[$ref])) {
-            $trackRelease = $this->trackReleasesByReference[$ref];
-            $resourceRef = $trackRelease->getReleaseResourceReference();
-            if ($resourceRef !== null) {
-              $this->dealsByResourceReference[$resourceRef] = $releaseDeal;
-            }
+        // Map resource reference for track releases
+        if (isset($this->trackReleasesByReference[$ref])) {
+          $trackRelease = $this->trackReleasesByReference[$ref];
+          $resourceRef = $trackRelease->getReleaseResourceReference();
+          if ($resourceRef !== null) {
+            $this->dealsByResourceReference[$resourceRef] = $releaseDeal;
           }
         }
       }
-    } catch (Throwable $ex) {
-      // No deals available
     }
   }
 
