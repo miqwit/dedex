@@ -4,6 +4,7 @@ namespace DedexBundle\Tests\Common;
 
 use DateTime;
 use DedexBundle\Controller\ErnParserController;
+use DedexBundle\Exception\XmlParseException;
 use PHPUnit\Framework\TestCase;
 
 class DateParsingTest extends TestCase {
@@ -64,6 +65,22 @@ class DateParsingTest extends TestCase {
     $releaseDate = $message->getResourceList()->getSoundRecording()[0]
       ->getSoundRecordingDetailsByTerritory()[0]->getResourceReleaseDate();
     $this->assertSame('2011', $releaseDate->value());
+  }
+
+  public function testRelativeAndInvalidCalendarDateValuesAreRejected() {
+    foreach (['tomorrow', '2026-02-30'] as $value) {
+      $thrown = false;
+      try {
+        $this->parseMessage(
+          '<ern:NewReleaseMessage xmlns:ern="http://ddex.net/xml/ern/382">'
+          . '<MessageHeader><MessageCreatedDateTime>' . $value
+          . '</MessageCreatedDateTime></MessageHeader></ern:NewReleaseMessage>'
+        );
+      } catch (XmlParseException $e) {
+        $thrown = true;
+      }
+      $this->assertTrue($thrown);
+    }
   }
 
   private function parseMessage(string $body) {

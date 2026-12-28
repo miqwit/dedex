@@ -656,17 +656,40 @@ class ErnParserController {
     $this->log("create type $type");
     if ($type == "\DateTime") {
       $value = trim((string) $value_default);
-      if ($value === "") {
-        return null;
+      $format = "!Y-m-d";
+      $date_value = "";
+
+      if (preg_match('/^(\d{4}-\d{2}-\d{2})T(\d{2}:\d{2}:\d{2})(?:\.(\d+))?(Z|[+-]\d{2}:\d{2})?$/D', $value, $matches)) {
+        $format .= '\TH:i:s';
+        $date_value = $matches[1] . "T" . $matches[2];
+
+        if (!empty($matches[3])) {
+          // DateTime stores fractional seconds to microsecond precision.
+          $fraction = substr(str_pad($matches[3], 6, "0"), 0, 6);
+          $format .= ".u";
+          $date_value .= "." . $fraction;
+        }
+
+        if (!empty($matches[4])) {
+          $format .= "P";
+          $date_value .= $matches[4] === "Z" ? "+00:00" : $matches[4];
+        }
+      } elseif (preg_match('/^(\d{4}-\d{2}-\d{2})(Z|[+-]\d{2}:\d{2})?$/D', $value, $matches)) {
+        $date_value = $matches[1];
+        if (!empty($matches[2])) {
+          $format .= "P";
+          $date_value .= $matches[2] === "Z" ? "+00:00" : $matches[2];
+        }
+      } else {
+        throw new XmlParseException("Invalid DateTime value: $value");
       }
 
-      try {
-        // The constructor accepts date-only values, fractional seconds and
-        // both positive and negative UTC offsets. Year-only resource release
-        // dates use EventDateType and remain strings.
-        $new_elem = new DateTime($value);
-      } catch (\Exception $e) {
-        throw new XmlParseException("Invalid DateTime value: $value", 0, $e);
+      $new_elem = DateTime::createFromFormat($format, $date_value);
+      $date_errors = DateTime::getLastErrors();
+      if ($new_elem === false
+          || (is_array($date_errors)
+            && ($date_errors["warning_count"] > 0 || $date_errors["error_count"] > 0))) {
+        throw new XmlParseException("Invalid DateTime value: $value");
       }
     } elseif ($type == "\DateInterval") {
       // Strip fractional seconds (e.g. PT4M23.583S → PT4M23S) that PHP's DateInterval doesn't support
