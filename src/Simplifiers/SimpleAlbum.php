@@ -163,17 +163,24 @@ class SimpleAlbum extends SimpleEntity {
    * returns an array and release details are in DetailsByTerritory.
    */
   private function initFromErn3x() {
-    // Find release of type MainRelease from this ERN
+    $firstNonTrack = null;
+    $flaggedMain = null;
     foreach ($this->ern->getReleaseList()->getRelease() as $release) {
+      // A release can have several types. Index it only once.
       foreach ($release->getReleaseType() as $type) {
-        if (in_array(strtolower($type->value()), ["album", "classicalalbum", "single"])) {
-          $this->ddexReleaseAlbum = $release;
-        } else {
+        if (in_array(strtolower($type->value()), ["trackrelease", "videotrackrelease"], true)) {
           $this->trackReleasesByReference[$release->getReleaseReference()[0]] = $release;
+          continue 2;
         }
+      }
+
+      $firstNonTrack ??= $release;
+      if (strtolower((string) $release->getIsMainRelease()) === "true") {
+        $flaggedMain ??= $release;
       }
     }
 
+    $this->ddexReleaseAlbum = $flaggedMain ?? $firstNonTrack;
     if ($this->ddexReleaseAlbum === null) {
       throw new Exception("No Album release found in this release message");
     }
@@ -487,6 +494,18 @@ class SimpleAlbum extends SimpleEntity {
    */
   public function getDdexRelease() {
     return $this->ddexReleaseAlbum;
+  }
+
+  /**
+   * First release type, resolving UserDefined to its custom value.
+   */
+  public function getReleaseType(): ?string {
+    if ($this->isPurge) {
+      return null;
+    }
+
+    $types = $this->ddexReleaseAlbum->getReleaseType();
+    return empty($types) ? null : $this->getUserDefinedValue($types[0]);
   }
 
   /**

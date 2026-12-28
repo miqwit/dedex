@@ -3,6 +3,7 @@
 namespace DedexBundle\Tests\Ern382;
 
 use DedexBundle\Controller\ErnParserController;
+use DedexBundle\Entity\Ern382\ReleaseTypeType;
 use DedexBundle\Simplifiers\SimpleAlbum;
 use DedexBundle\Simplifiers\SimpleTrack;
 use PHPUnit\Framework\TestCase;
@@ -88,6 +89,43 @@ class SimplifiersTest extends TestCase {
     $this->assertContains("PayAsYouGoModel", $track->getDeal()->getCommercialModelTypes());
   }
 
+  public function testMainReleaseWithCustomTypes() {
+    $parser = new ErnParserController();
+    $ern = $parser->parse("tests/Ern382/samples/utf8_artists.xml");
+    $releases = $ern->getReleaseList()->getRelease();
+    $main = end($releases);
+    $main->setReleaseType([new ReleaseTypeType("EP")]);
+    $album = new SimpleAlbum($ern, $parser->getVersion());
+    $this->assertSame("EP", $album->getReleaseType());
+    $this->assertCount(12, $album->getTracksPerCd()[1]);
+
+    $custom = new ReleaseTypeType("UserDefined");
+    $custom->setUserDefinedValue("Mixtape");
+    $main->setReleaseType([$custom, new ReleaseTypeType("Album")]);
+    $album = new SimpleAlbum($ern, $parser->getVersion());
+    $this->assertSame("Mixtape", $album->getReleaseType());
+    $this->assertCount(12, $album->getTracksPerCd()[1]);
+  }
+
+  public function testMainFlagTakesPrecedenceOverFirstNonTrackRelease() {
+    $parser = new ErnParserController();
+    $ern = $parser->parse("tests/Ern382/samples/utf8_artists.xml");
+    $releases = $ern->getReleaseList()->getRelease();
+    $main = end($releases);
+    $alternative = clone $main;
+    $alternative->setReleaseReference(["R999"]);
+    $alternative->setReleaseType([new ReleaseTypeType("EP")]);
+    $releases[0]->setReleaseType([new ReleaseTypeType("Album"), new ReleaseTypeType("VideoTrackRelease")]);
+    array_splice($releases, -1, 0, [$alternative]);
+    $ern->getReleaseList()->setRelease($releases);
+
+    $album = new SimpleAlbum($ern, $parser->getVersion());
+    $this->assertSame($alternative, $album->getDdexRelease());
+    $main->setIsMainRelease("true");
+    $album = new SimpleAlbum($ern, $parser->getVersion());
+    $this->assertSame($main, $album->getDdexRelease());
+  }
+
   public function testResourcePath() {
     $parser = new ErnParserController();
     $ern = $parser->parse("tests/Ern382/samples/utf8_artists.xml");
@@ -110,6 +148,7 @@ class SimplifiersTest extends TestCase {
     $album = new SimpleAlbum($ddex, $parser_controller->getVersion());
     $this->assertTrue($album->isTakedown());
     $this->assertTrue($album->isPurge());
+    $this->assertNull($album->getReleaseType());
   }
 
   /**
